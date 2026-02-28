@@ -1,0 +1,2211 @@
+================================================================================
+                 TMS (TRAVEL MANAGEMENT SYSTEM) - DOCUMENTATION COMPLÈTE
+                    Application Vue 3 + TypeScript + Pinia
+================================================================================
+
+TABLE DES MATIERES:
+1. Vue d'ensemble générale
+2. Architecture de l'application
+3. Structure des dossiers (détails)
+4. Flux de données et lifecycle
+5. Services (détails complets)
+6. Stores Pinia (état global)
+7. Composables (logique réutilisable)
+8. Composants UI et Forms
+9. Types et Interfaces TypeScript
+10. Système d'authentification et permissions
+11. Routing et Navigation
+12. Système de notifications
+13. Service d'impression
+14. PWA et mode hors ligne
+15. Configuration de l'application
+16. Guide de développement
+17. Dépannage courant
+
+================================================================================
+1. VUE D'ENSEMBLE GÉNÉRALE
+================================================================================
+
+L'application TMS est un système complet de gestion de transports conçu pour :
+- Gérer les voyages (trajets/courses)
+- Gérer les réservations de passagers
+- Gérer les véhicules et chauffeurs
+- Gérer les manutentions (bagages)
+- Générer des tickets et bordereaux imprimables
+- Suivre l'état des réservations
+- Gérer les fidélités et tickets bonus
+
+TECHNOLOGIES UTILISÉES:
+- Vue 3 (framework frontend)
+- TypeScript (typage fort)
+- Pinia (gestion d'état)
+- Vue Router (navigation)
+- Axios (client HTTP)
+- Tailwind CSS (styles)
+- Vite (bundler moderne)
+- PWA (Progressive Web App)
+- Heroicons (icônes)
+- js-cookie (gestion cookies)
+
+ENVIRONNEMENT:
+- Frontend: Vue 3 + TS
+- Backend: API Laravel REST
+- Base de données: SQL (MySQL/Laravel backend)
+- Déploiement: Electron + Web
+
+
+================================================================================
+2. ARCHITECTURE DE L'APPLICATION
+================================================================================
+
+PATTERN ARCHITECTURAL: Vue 3 Composition API + Pinia Store
+
+Couches de l'application:
+┌────────────────────────────────────────────────────────┐
+│                    VIEWS (Pages)                        │
+│   (ReservationsView, TravelsView, DashboardView...)    │
+└────────────┬───────────────────────────────────────────┘
+             │
+┌────────────▼───────────────────────────────────────────┐
+│              COMPONENTS (Composants UI)                │
+│   (BaseTable, BaseModal, BaseButton, Forms...)         │
+└────────────┬───────────────────────────────────────────┘
+             │
+┌────────────▼───────────────────────────────────────────┐
+│        COMPOSABLES (Logique réutilisable)             │
+│   (useReferenceData, useValidation, useAuth...)       │
+└────────────┬───────────────────────────────────────────┘
+             │
+┌────────────▼───────────────────────────────────────────┐
+│              STORES (État global Pinia)                │
+│   (authStore, licenseStore, travelStore...)            │
+└────────────┬───────────────────────────────────────────┘
+             │
+┌────────────▼───────────────────────────────────────────┐
+│           SERVICES (Communication API)                 │
+│   (authService, travelService, reservationService...) │
+└────────────┬───────────────────────────────────────────┘
+             │
+┌────────────▼───────────────────────────────────────────┐
+│         API MODULE (Configuration Axios)               │
+│   (Intercepteurs, authentification, headers...)       │
+└────────────┬───────────────────────────────────────────┘
+             │
+             ▼
+    Backend API Laravel (REST Endpoints)
+
+
+FLUX DE DONNÉES (Unidirectionnel):
+User Input → View Component → Composable/Service → Store Update → Re-render
+
+Exemple:
+Utilisateur clique "Créer réservation"
+    → ReservationsView.addReservation()
+    → ReservationFormImproved (composant modal)
+    → useValidation() (validation)
+    → reservationService.createReservation()
+    → api.post('/travels/{id}/reservations')
+    → Backend crée la réservation
+    → Response retournée
+    → Store mis à jour
+    → Vue re-rendue
+
+
+================================================================================
+3. STRUCTURE DES DOSSIERS (DÉTAILS COMPLETS)
+================================================================================
+
+src/
+├── main.ts
+│   Rôle: Point d'entrée de l'application
+│   Contient:
+│   - createApp() - crée instance Vue
+│   - Pinia initialization
+│   - Router setup
+│   - Auth initialization
+│   - PWA service worker registration
+│   - Callbacks onNeedRefresh, onOfflineReady
+│
+├── App.vue
+│   Rôle: Composant racine
+│   Affiche:
+│   - Menu bar (Fichier, Modifier, Actions, Vue)
+│   - Sidebar navigation
+│   - router-view outlet pour pages actuelles
+│   - NotificationContainer pour toast messages
+│   Logique:
+│   - Ternaire: !authenticated ? LoginView : MainLayout
+│   - Gestion événements clique pour fermer menus
+│
+├── config/
+│   index.ts
+│   └── Exporte objet 'config' contenant:
+│       - API_URL: URL du backend (http://10.185.247.225/api)
+│       - APP_NAME: Nom de l'appli
+│       - APP_VERSION: Version
+│       - DEBUG: Mode debug
+│       - API_TIMEOUT: 10000ms
+│       - DEFAULT_PAGE_SIZE: 50
+│       - MESSAGES: Messages par défaut
+│   
+│   Usage:
+│   import { config } from '@/config'
+│   const baseURL = config.API_URL
+│
+├── router/
+│   index.ts
+│   └── Contient:
+│       - createRouter() configuration
+│       - Array of routes (login, dashboard, travels, etc.)
+│       - beforeEach guard pour authentification
+│       - beforeEach guard pour licence
+│       - Lazy loading des components
+│       - Meta fields pour contrôle accès
+│   
+│   Routes principales:
+│   /login                 → LoginView (public)
+│   /                      → DashboardView (auth + license required)
+│   /travels               → TravelsView (auth, roles: Admin/Chief/Hostess)
+│   /reservations          → ReservationsView (auth, roles: Admin/Chief/Hostess)
+│   /customers             → CustomersView (auth, roles: Admin/Chief/Hostess)
+│   /users                 → UsersView (auth, roles: Super Admin/Admin)
+│   /vehicles              → VehiclesView (auth, roles: Super Admin/Admin/Chief)
+│   /drivers               → DriversView (auth, roles: Super Admin/Admin/Chief)
+│   /destinations          → DestinationsView (auth, roles: Super Admin/Admin/Chief)
+│   /handling              → HandlingView (auth, roles: Handling)
+│   /fidelity-tickets      → FidelityTicketsView (auth)
+│   /license-activation    → LicenseActivationView (auth)
+│   /tracking/:number      → TrackingView (public)
+│   /profile               → ProfileView (auth)
+│   /settings              → SettingsView (auth)
+│   
+│   licenseGuard.ts
+│   └── Guard vérifie que la licence n'est pas expirée
+│       Si expirée → Redirect to /license-expired
+│
+├── types/
+│   index.ts
+│   └── Interfaces TypeScript définissant la structure des données:
+│       
+│       User {
+│         id: number
+│         name: string
+│         email: string
+│         phone?: string
+│         role: 'Super Admin' | 'Admin' | 'Chief' | 'Hostess' | 'Handling' | 'Accountant'
+│         role_id?: number
+│         status?: 'active' | 'inactive' | 'blocked'
+│         last_login?: string
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Customer {
+│         id: number
+│         name: string
+│         first_name?: string
+│         email?: string
+│         nic_number?: string
+│         nic_type?: 'None' | 'NIC' | 'Recipe' | 'Passeport'
+│         phone?: string
+│         status?: 'active' | 'inactive'
+│         total_reservations?: number
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Travel {
+│         id: number
+│         number: number | string
+│         departure_at: string (ISO datetime)
+│         destination: Destination
+│         destination_id: number
+│         vehicle: Vehicle
+│         vehicle_id: number
+│         driver: Driver
+│         driver_id: number
+│         reservation_count?: number
+│         status?: string
+│         released_at?: string
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Reservation {
+│         id: number
+│         number: number | string
+│         customer_id: number
+│         customer?: Customer
+│         travel_id: number
+│         travel?: Travel
+│         travel_number?: string | number
+│         seat_number?: string | number
+│         type?: 'Normal' | 'Fidelity' | 'Bonus'
+│         status?: 'active' | 'confirmed' | 'cancelled' | 'delayed' | 'expired'
+│         remaining: number (montant à rembourser)
+│         refund_status?: string
+│         hostess_id?: number
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Vehicle {
+│         id: number
+│         name: string
+│         reg_number: string
+│         seat_count: number
+│         class_code: 'VIP' | 'CLS'
+│         has_left_tunnel?: boolean
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Destination {
+│         id: number
+│         code: string
+│         city: string
+│         classic_price: number
+│         vip_price: number
+│         toll?: number
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Driver {
+│         id: number
+│         name: string
+│         first_name: string
+│         license_number?: string
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       FidelityTicket {
+│         id: number
+│         customer_id: number
+│         travel_id: number
+│         remaining_amount?: number
+│         status?: string
+│         created_at: string
+│         updated_at: string
+│       }
+│       
+│       Handling {
+│         id: number
+│         number: string | number
+│         travel_id: number
+│         packages: Array<PackageItem>
+│         status?: string
+│         created_at: string
+│         updated_at: string
+│       }
+│
+├── stores/
+│   Directory pour Pinia stores (gestion d'état global)
+│   
+│   auth.ts
+│   └── Gère l'authentification et données utilisateur
+│       State:
+│       - user: User | null
+│       - token: string | null
+│       - loading: boolean
+│       - error: string | null
+│       
+│       Computed:
+│       - isAuthenticated: boolean (token && user)
+│       
+│       Methods:
+│       - login(email, password): Connexion utilisateur
+│       - logout(): Déconnexion
+│       - verifyTokenAsync(): Vérifie token avec backend
+│       - initAuthSync(): Init depuis cookies/localStorage
+│       - hasRole(role): Vérific que user a ce rôle
+│       - hasAnyRole(roles[]): Vérific user a un des rôles
+│       
+│       Usage:
+│       const authStore = useAuthStore()
+│       if (authStore.isAuthenticated) { ... }
+│       authStore.logout()
+│
+│   license.ts
+│   └── Gère l'état de la licence d'utilisation
+│       State:
+│       - isActive: boolean
+│       - isExpired: boolean
+│       - expiresAt?: string
+│       
+│       Methods:
+│       - checkLicense(): Vérific licence auprès du backend
+│       - activateLicense(code): Active une licence
+│
+│   notification.ts
+│   └── Gère les notifications toast
+│       State:
+│       - notifications: Array<Notification>
+│       
+│       Methods:
+│       - addNotification(message, type): Ajoute une notification
+│       - removeNotification(id): Supprime une notification
+│
+│   travel.ts
+│   └── Gère les données de voyages en cours
+│       State:
+│       - currentTravel: Travel | null
+│       - travels: Travel[]
+│
+├── services/
+│   Directory pour les services de communication API
+│   
+│   api.ts
+│   └── Configuration Axios centralisée
+│       Crée:
+│       - Instance axios avec baseURL
+│       - Timeout configuration
+│       - CORS configuration
+│       
+│       Intercepteurs:
+│       - request.use(): Ajoute token Bearer si présent
+│         const token = cookieService.getAuthToken() || localStorage.getItem('auth_token')
+│         config.headers.Authorization = `Bearer ${token}`
+│       
+│       - response.use(): 
+│         Si status 401 (unauthorized):
+│         - Nettoie les cookies/localStorage
+│         - Appelle authStore.logout()
+│         - Redirect vers /login
+│         - Relance l'erreur
+│       
+│       Exports:
+│       - api (instance axios)
+│       - apiUtils (utilitaires)
+│
+│   authService.ts
+│   └── Gère l'authentification auprès du backend
+│       Methodes:
+│       - login(email, password): Promise<{user, token}>
+│       - getCurrentUser(): Promise<User>
+│       - logout(): Promise<void>
+│       - verifyToken(): Promise<boolean>
+│
+│   travelService.ts
+│   └── CRUD opérations sur les voyages
+│       Methodes:
+│       - getTravels(filters): Récupérer liste voyages
+│         Supports filters: today, future, search, released, page, per_page
+│       - getTravel(id): Récupérer un voyage par ID
+│       - createTravel(data): Créer nouveau voyage
+│       - updateTravel(data): Modifier voyage
+│       - deleteTravel(id): Supprimer voyage
+│       - releaseTravel(id): Marquer voyage comme envoyé
+│       - unreleaseTravel(id): Annuler libération voyage
+│
+│   reservationService.ts
+│   └── CRUD opérations sur les réservations
+│       Note: Les réservations sont toujours associées à un voyage
+│       Methodes:
+│       - getAllReservations(filters): Récupérer toutes les réservations
+│       - getTravelReservations(travelId, filters): Récupérer pour un voyage
+│       - getReservation(travelId, reservationId): Une réservation
+│       - createReservation(travelId, data): Créer réservation
+│       - updateReservation(travelId, number, data): Modifier réservation
+│       - deleteReservation(travelId, number): Supprimer réservation
+│
+│   customerService.ts
+│   └── CRUD opérations sur les clients
+│       Methodes:
+│       - getCustomers(page, perPage): Récupérer liste
+│       - getCustomer(id): Récupérer un client
+│       - createCustomer(data): Créer client
+│       - updateCustomer(id, data): Modifier client
+│       - deleteCustomer(id): Supprimer client
+│
+│   userService.ts
+│   └── CRUD opérations sur les utilisateurs système
+│       Methodes:
+│       - getUsers(filters): Récupérer liste utilisateurs
+│       - getUser(id): Récupérer utilisateur
+│       - createUser(data): Créer utilisateur
+│       - updateUser(id, data): Modifier utilisateur
+│       - deleteUser(id): Supprimer utilisateur
+│
+│   vehicleService.ts
+│   └── CRUD opérations sur les véhicules
+│       Methodes:
+│       - getVehicles(): Récupérer tous les véhicules
+│       - getVehicle(id): Récupérer un véhicule
+│       - createVehicle(data): Créer véhicule
+│       - updateVehicle(id, data): Modifier véhicule
+│       - deleteVehicle(id): Supprimer véhicule
+│
+│   driverService.ts
+│   └── CRUD opérations sur les chauffeurs
+│       Methodes:
+│       - getDrivers(): Récupérer tous
+│       - getDriver(id): Récupérer un
+│       - createDriver(data): Créer
+│       - updateDriver(id, data): Modifier
+│       - deleteDriver(id): Supprimer
+│
+│   destinationService.ts
+│   └── CRUD opérations sur les destinations
+│       Methodes similaires aux autres services
+│
+│   printService.ts
+│   └── Génération et affichage de documents PDF
+│       Methodes principales:
+│       - generateRoadSlip(travelId, options): Génère bordereau de route
+│       - generateHandlingSlip(travelId, options): Génère bordereau manutention
+│       - generateBusTickets(travelId, options): Génère tickets de bus
+│       - generateFidelityTickets(travelId, options): Génère tickets fidélité
+│       - generateBonusTickets(travelId, options): Génère tickets bonus
+│       - openTicket(travelId, ticketType, options): Ouvre PDF dans fenêtre
+│       - openPDF(travelId, type, document, options): Ouvre PDF
+│       
+│       Options:
+│       - format: 'A4' | 'A5'
+│       - orientation: 'portrait' | 'landscape'
+│       - numbers: string (números séparés par virgules)
+│       - type?: 'ACC' | 'NAC' (pour manutention)
+│
+│   handlingService.ts
+│   └── CRUD opérations manutentions (bagages)
+│       Methodes:
+│       - getTravelHandling(travelId): Récupérer opérations pour voyage
+│       - getHandling(id): Récupérer une opération
+│       - createHandling(travelId, data): Créer opération
+│       - updateHandling(id, data): Modifier opération
+│       - deleteHandling(id): Supprimer opération
+│
+│   bonusTicketService.ts
+│   └── Opérations sur les tickets bonus
+│
+│   fidelityTicketService.ts
+│   └── Opérations sur les tickets de fidélité
+│
+│   licenseService.ts
+│   └── Opérations sur les licences
+│
+│   cookieService.ts
+│   └── Gestion des cookies de session
+│       Methodes:
+│       - setSession(token, userData): Sauvegarde session
+│       - getSession(): Récupère session
+│       - getAuthToken(): Récupère token
+│       - clearSession(): Efface session
+│
+├── composables/
+│   Logique métier réutilisable (Vue 3 Composition API)
+│   
+│   index.ts (exports tous les composables)
+│   
+│   useReferenceData.ts
+│   └── Gère le chargement des données de référence
+│       State (refs):
+│       - destinations: Destination[]
+│       - vehicles: Vehicle[]
+│       - drivers: Driver[]
+│       - loading: { destinations, vehicles, drivers }
+│       - loaded: { destinations, vehicles, drivers }
+│       
+│       Computed:
+│       - isLoaded: boolean (toutes les données chargées)
+│       - isLoading: boolean (en cours de chargement)
+│       
+│       Functions:
+│       - loadDestinations(): async
+│       - loadVehicles(): async
+│       - loadDrivers(): async
+│       - loadAllReferenceData(): async (charge tous)
+│       - getDestinationById(id): Destination
+│       - getVehicleById(id): Vehicle
+│       - getDriverById(id): Driver
+│       
+│       Usage:
+│       const { destinations, vehicles, drivers, loadAllReferenceData } = useReferenceData()
+│       await loadAllReferenceData()
+│       console.log(destinations.value)
+│
+│   useAuthPersistence.ts
+│   └── Gère la persistance de la session
+│       Sauvegarde et restaure la session dans les cookies
+│       Fonctionne avec cookieService
+│
+│   useValidation.ts
+│   └── Validation de formulaires
+│       Functions:
+│       - validateEmail(email): boolean
+│       - validateRequired(value): boolean
+│       - validatePattern(value, pattern): boolean
+│       - etc...
+│
+│   useNotifications.ts
+│   └── Utilitaires pour créer notifications
+│       Functions:
+│       - showSuccess(message)
+│       - showError(message)
+│       - showWarning(message)
+│       - showInfo(message)
+│
+│   usePWA.ts
+│   └── Gère l'installation PWA
+│       Functions:
+│       - install(): Déclenche l'installation
+│       - isInstalled(): boolean
+│       - checkState(): Vérifie l'état
+│
+│   useTheme.ts
+│   └── Gère le thème clair/sombre
+│
+│   useSessionDebug.ts
+│   └── Debug de la session (dev only)
+│
+│   useAutoRefresh.ts
+│   └── Auto-rafraîchissement des données
+│
+│   useEnvironment.ts
+│   └── Données d'environnement
+│
+│   useReservations.ts
+│   └── Logique métier réservations
+│
+│   useDrivers.ts
+│   └── Logique métier chauffeurs
+│
+├── components/
+│   Composants réutilisables Vue 3
+│   
+│   ui/ - Composants bas niveau (design system)
+│   ├── BaseButton.vue
+│   │   Props:
+│   │   - label: string
+│   │   - variant: 'primary' | 'secondary' | 'danger' | 'accent'
+│   │   - size: 'sm' | 'md' | 'lg'
+│   │   - disabled: boolean
+│   │   - loading: boolean
+│   │   - icon: Component
+│   │   Events:
+│   │   - click
+│   │   Usage:
+│   │   <BaseButton label="Enregistrer" @click="save" />
+│   │
+│   ├── BaseModal.vue
+│   │   Props:
+│   │   - show: boolean
+│   │   - title: string
+│   │   - size: 'sm' | 'md' | 'lg' | 'xl'
+│   │   - hideFooter: boolean
+│   │   - confirmText: string
+│   │   - confirmVariant: string
+│   │   Events:
+│   │   - close
+│   │   - confirm
+│   │   Slots:
+│   │   - default (contenu principal)
+│   │   Usage:
+│   │   <BaseModal :show="showModal" title="Exemple" @close="show=false" @confirm="save">
+│   │     <form>...</form>
+│   │   </BaseModal>
+│   │
+│   ├── BaseTable.vue
+│   │   Props:
+│   │   - title: string
+│   │   - subtitle: string
+│   │   - columns: TableColumn[]
+│   │   - data: any[]
+│   │   - actions: TableAction[]
+│   │   - selectable: boolean
+│   │   - sortable: boolean
+│   │   Events:
+│   │   - add (clic sur bouton Add)
+│   │   - action (une action sur une ligne)
+│   │   - selectAll
+│   │   - select
+│   │   Slots:
+│   │   - #columnName (custom render pour colonne)
+│   │   Usage:
+│   │   <BaseTable
+│   │     title="Réservations"
+│   │     :columns="columns"
+│   │     :data="reservations"
+│   │     :actions="actions"
+│   │     @add="createNew"
+│   │     @action="handleAction"
+│   │   >
+│   │     <template #status="{ value }">
+│   │       <span :class="getStatusClass(value)">{{ value }}</span>
+│   │     </template>
+│   │   </BaseTable>
+│   │
+│   ├── BaseModal.vue (dialog fenêtres)
+│   ├── PageSizeSelector.vue (sélecteur d'éléments par page)
+│   ├── NotificationContainer.vue (conteneur notifications)
+│   ├── NotificationToast.vue (barre notification individual)
+│   ├── ContextMenu.vue (menu contextuel)
+│   ├── ThemeToggle.vue (toggle thème)
+│   └── (autres composants UI)
+│   
+│   forms/ - Différents formulaires
+│   ├── ReservationFormImproved.vue
+│   │   Props:
+│   │   - reservation: Reservation | undefined (pour édition)
+│   │   Events:
+│   │   - submit(formData)
+│   │   - cancel
+│   │   Logique:
+│   │   - useReferenceData() pour charger options
+│   │   - useValidation() pour validation
+│   │   - Affiche erreurs de validation
+│   │   - Double-check avant submit
+│   │
+│   ├── TravelForm.vue (créer/modifier voyages)
+│   ├── CustomerForm.vue (créer/modifier clients)
+│   ├── UserForm.vue (create/modifier utilisateurs)
+│   ├── VehicleForm.vue (create/modifier véhicules)
+│   ├── HandlingForm.vue (create/modifier manutentions)
+│   └── (autres formulaires)
+│   
+│   modals/ - Fenêtres modales complexes
+│   ├── TravelDetailModal.vue (affiche détail voyage avec onglets)
+│   │   Props:
+│   │   - isOpen: boolean
+│   │   - travel: Travel | null
+│   │   Events:
+│   │   - close
+│   │   - save(updatedTravel)
+│   │   Onglets:
+│   │   - Info: Détails du voyage
+│   │   - Réservations: Liste réservations pour ce voyage
+│   │   - Tickets: Tous les types de tickets
+│   │   - Fidélité: Tickets fidélité
+│   │   - Bonus: Tickets bonus
+│   │   - Manutention: Opérations de manutention
+│   │
+│   ├── ReservationStatusManagerModal.vue (change statut réservation)
+│   └── (autres modales complexes)
+│   
+│   layout/ - Composants layout
+│   │\n │   Contient: Sidebar, Navigation
+│   
+│   debug/ - Composants debug
+│   test/ - Composants de test
+│
+├── views/
+│   Pages principales de l'application
+│   
+│   LoginView.vue
+│   └── Page de connexion
+│       Contient:
+│       - Formulaire email/password
+│       - Gestion des erreurs
+│       - Redirection après succès
+│       Logique:
+│       - authStore.login(email, password)
+│       - Si succès → redirection vers /
+│       - Si erreur → message d'erreur affichée
+│
+│   DashboardView.vue
+│   └── Page d'accueil (dashboard)
+│       Contient:
+│       - Statistiques clés
+│       - Graphiques
+│       - Résumés activités récentes
+│       - Quick actions
+│
+│   TravelsView.vue
+│   └── Gestion des voyages
+│       Contient:
+│       - BaseTable avec liste voyages
+│       - Actions: Créer, Modifier, Supprimer, Voir détails
+│       - Filtres: aujourd'hui, futurs, recherche
+│       - TravelDetailModal pour détails complets
+│
+│   ReservationsView.vue
+│   └── Gestion des réservations
+│       Contient:
+│       - BaseTable avec liste réservations
+│       - Actions: Imprimer (nouveau!), Modifier, Supprimer
+│       - Pagination et filtres
+│       - ReservationFormImproved pour créer/modifier
+│       Colonne custom:
+│       - customer_name avec avatar
+│       - seat_number avec badge
+│       - status avec color coding
+│       - total_price avec formatage devise
+│
+│   CustomersView.vue
+│   └── Gestion des clients/passagers
+│       Contient:
+│       - CRUD complet
+│       - Validation formulaires
+│       - Affiche nombre de réservations
+│
+│   UsersView.vue
+│   └── Gestion des utilisateurs système
+│       Contient:
+│       - CRUD utilisateurs
+│       - Attribution rôles
+│       - Gestion statut (active/inactive/blocked)
+│       Accès: Super Admin, Admin
+│
+│   VehiclesView.vue
+│   └── Gestion véhicules
+│
+│   DriversView.vue
+│   └── Gestion chauffeurs
+│
+│   DestinationsView.vue
+│   └── Gestion destinations/villes
+│
+│   HandlingView.vue
+│   └── Gestion manutentions (bagages)
+│
+│   FidelityTicketsView.vue
+│   └── Gestion tickets fidélité client
+│
+│   LicenseActivationView.vue
+│   └── Page pour activer licence
+│
+│   LicenseExpiredView.vue
+│   └── Page licence expirée
+│
+│   ProfileView.vue
+│   └── Profil utilisateur connecté
+│
+│   SettingsView.vue
+│   └── Configuration de l'app
+│
+│   TrackingView.vue
+│   └── Suivi réservation (page public)
+│
+├── utils/
+│   Fonctions utilitaires
+│   
+│   roleUtils.ts
+│   └── Utilitaires pour les rôles
+│       Functions:
+│       - hasAnyRole(userRole, roles[]): boolean
+│       - extractUserRole(roleData): string
+│       - canAccess(userRole, requiredRoles[]): boolean
+│       
+│       Usage:
+│       if (hasAnyRole(user.role, ['Admin', 'Super Admin'])) { ... }
+│
+│   availableIcons.ts
+│   └── Enregistre tous les icônes disponibles avec Heroicons
+│
+├── assets/
+│   Ressources statiques
+│   ├── images/ (logos, icons, etc...)
+│   ├── icons/ (icônes custom)
+│
+├── docs/
+│   Documentation interne
+│   ├── SESSION_PERSISTENCE_GUIDE.md
+│   ├── VUE_INITIALIZATION_GUIDE.md
+│   ├── FINAL_CONFIGURATION_GUIDE.md
+│   ├── QUICK_TEST_GUIDE.md
+│   └── (autres docs)
+│
+├── style.css
+│   Styles global
+│   - Variables CSS
+│   - Classes utilitaires
+│   - Styles thème
+│   - Animations globales
+│
+├── vite-env.d.ts
+│   Types Vite
+│
+├── shims-js-cookie.d.ts
+│   Types pour js-cookie
+│
+└── README_*.md
+    Guides spécifiques
+    - README_API_INTEGRATION.md
+    - README_FINAL.md
+    - COOKIES_GUIDE.md
+
+
+================================================================================
+4. FLUX DE DONNÉES ET LIFECYCLE
+================================================================================
+
+A. CYCLE DE VIE GLOBAL:
+
+1. USER VISITS APPLICATION
+   ↓
+2. main.ts Executed
+   - createApp() crée instance Vue
+   - Pinia initialisé
+   - Router configuré
+   ↓
+3. Authentication Check (initializeAuth)
+   - Récupère token depuis cookies/localStorage
+   - Si token existe:
+     - Créer authStore avec le token
+     - Essayer verifyTokenAsync()
+     - Si invalide → nettoyer session
+   ↓
+4. App Mounted
+   - App.vue rendéri
+   ↓
+5. Router processus
+   - Vérifie les routes guards (beforeEach)
+   - Authentification required?
+   - License valide?
+   - Rôles suffisants?
+   ↓
+6. Redirection:
+   - Si non authentifié → /login
+   - Si licence expirée → /license-expired
+   - Sinon → Route demandée
+   ↓
+7. View Component Mounted
+   - onMounted async:
+     - Charge les données (API calls)
+     - Initialise l'état local (refs)
+   ↓
+8. User Interaction
+   - Clique sur bouton/lien
+   - Déclenche handler fonction
+   - Met à jour state
+   - Vue re-rendu
+   ↓
+9. Au départ (logout ou expiration):
+   - authStore.logout()
+   - Nettoie cookies/localStorage
+   - Redirect vers /login
+
+
+B. FLUX DÉTAILLÉ D'UNE OPÉRATION CRUD (Créer une réservation):
+
+1. USER CLICKS "NOUVELLE RÉSERVATION"
+   │
+   ├─> ReservationsView.openAddModal()
+   │   └─> showModal.value = true
+   │       editingReservation.value = undefined
+   │
+   ├─> BaseModal affichée
+   │   └─> ReservationFormImproved rendu
+   │
+   ├─> ReservationFormImproved mounted:
+   │   ├─> Appelle useReferenceData()
+   │   │   └─> Charge destinations, vehicles, drivers
+   │   ├─> Initialise formulaire vide
+   │   └─> Listeners attachés aux inputs
+   │
+   2. USER REMPLIT LE FORMULAIRE
+   │
+   ├─> Chaque input @input met à jour state local
+   │   └─> formData reactive object mis à jour
+   │
+   ├─> Chaque input peut déclencher validation:
+   │   ├─> useValidation() vérifie règles
+   │   └─ Si erreur → affiche message rouge
+   │
+   3. USER CLIQUE "VALIDER"
+   │
+   ├─> ReservationFormImproved.handleSubmit()
+   │
+   ├─> Validation finale:
+   │   ├─> Tous les champs requis remplis?
+   │   ├─> Formats corrects?
+   │   └─> Si erreur → Affiche toast + retour
+   │
+   ├─> reservationService.createReservation() appelé
+   │   └─> ApiCall: POST /travels/{travelId}/reservations
+   │       └─> Redux dans le backend
+   │           ├─> Valide les données
+   │           ├─> Crée la réservation en DB
+   │           └─> Retourne le nouvel objet
+   │
+   ├─> Response reçue:
+   │   ├─> Nouveau reservation object
+   │   └─> Succès message
+   │
+   ├─> ReservationsView.saveReservation() traite la réponse:
+   │   ├─> Transform les données (transformReservation())
+   │   ├─> reservations.value.push(newReservation)
+   │   └─> State local mis à jour
+   │
+   ├─> closeModal()
+   │   └─> showModal.value = false
+   │
+   ├─> showSuccessNotification()
+   │   └─> NotificationContainer affiche toast
+   │
+   4. VUE RE-RENDUE
+   │
+   └─> BaseTable met à jour
+       └─> Nouvelle réservation apparaît dans la liste
+
+
+C. AUTHENTIFICATION DÉTAILLÉE:
+
+1. AU DÉMARRAGE:
+   
+   main.ts initializeAuth():
+   ├─> authStore.initAuthSync()
+   │   ├─> Récupère token depuis cookies (prioritaire)
+   │   ├─> Si pas de cookie → localStorage
+   │   └─> Crée authStore avec token + userData
+   │
+   ├─> await delay(100ms)
+   │
+   ├─> Si token mais pas user:
+   │   └─> authStore.verifyTokenAsync()
+   │       ├─> api.get('/verify-token')
+   │       ├─> RenvoieBackend: {valid: true, user: {...}}
+   │       └─> authStore.user = returned user
+   │
+   └─> App Mounted
+
+2. LORS DU LOGIN:
+   
+   LoginView:
+   ├─> User enters email + password
+   │
+   ├─> @click="handleLogin"
+   │
+   ├─> authStore.login(email, password):
+   │   ├─> API-call: POST /login with credentials
+   │   ├─> Backend validates, retourne {user, token}
+   │   ├─> authStore.user = user
+   │   ├─> authStore.token = token
+   │   │
+   │   ├─> cookieService.setSession(token, user)
+   │   │   ├─> Set cookie 'auth_token' avec token
+   │   │   └─ Set cookie 'auth_user' avec userData JSON
+   │   │
+   │   └─> localStorage.setItem('auth_token', token)
+   │       └─> Sauvegarde pour fallback si cookies désactivés
+   │
+   ├─> Response successful:
+   │   └─> Router.push('/') → redirection dashboard
+   │
+   └─> API interceptor:
+       └─> Tous les futurs appels incluront:
+           Authorization: Bearer {token} header
+
+3. LORS DU LOGOUT:
+   
+   App.vue @click="handleLogout":
+   ├─> authStore.logout()
+   │
+   ├─> AuthService.logout():
+   │   └─> api.post('/logout')
+   │       └─> Backend marque session comme closed
+   │
+   ├─> authStore reset state:
+   │   ├─> user = null
+   │   ├─> token = null
+   │   └─> isAuthenticated = false
+   │
+   ├─> cookieService.clearSession()
+   │   ├─> Delete cookie 'auth_token'
+   │   └─> Delete cookie 'auth_user'
+   │
+   ├─> localStorage.removeItem('auth_token')
+   │
+   └─> Router.push('/login')
+
+
+================================================================================
+5. SERVICES - DÉTAILS COMPLETS
+================================================================================
+
+A. API.TS (Configuration Axios Centralisée)
+
+Purpose: Configuration centralisée pour toutes les requêtes HTTP
+
+Code Structure:
+```
+const api = axios.create({
+  baseURL: config.API_URL,        // http://10.185.247.225/api
+  timeout: config.API_TIMEOUT,    // 10000ms
+  withCredentials: true,          // CORS avec cookies
+  headers: {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  }
+})
+
+// REQUEST INTERCEPTOR
+api.interceptors.request.use((config) => {
+  // Ajoute le token en priorité depuis cookies
+  const token = cookieService.getAuthToken() || localStorage.getItem('auth_token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+// RESPONSE INTERCEPTOR
+api.interceptors.response.use(
+  (response) => response,  // Succès passthrough
+  (error) => {
+    // Si 401 (Unauthorized):
+    if (error.response?.status === 401) {
+      authStore.logout()
+      cookieService.clearSession()
+      window.location.href = '/login'  // Redirect client-side
+    }
+    return Promise.reject(error)
+  }
+)
+```
+
+Key Points:
+- Tous les appels utilisent cette instance
+- Token automatiquement ajouté
+- Erreur 401 → logout automatique
+- Timeout 10 secondes
+
+
+B. AUTH SERVICE
+
+Methods Détails:
+
+login(credentials):
+├─> POST /login
+├─> Body: { email, password }
+└─> Returns: { user: User, token: string }
+
+getCurrentUser():
+├─> GET /user
+└─> Returns: User object au backend
+
+logout():
+├─> POST /logout
+└─> Backend invalide la session côté serveur
+
+verifyToken():
+├─> GET /verify-token
+└─> Returns: { valid: boolean }
+
+
+C. TRAVEL SERVICE
+
+Methods Détails:
+
+getTravels(filters): {
+  "today": boolean,       // Voyages aujourd'hui
+  "future": boolean,      // Voyages futurs
+  "search": string,       // Recherche par numéro
+  "released": boolean,    // Voyages libérés/non libérés
+  "page": number,
+  "per_page": number
+}
+├─> GET /travels?params
+└─> Returns: { data: Travel[], meta: {...} }
+
+getTravel(id):
+├─> GET /travels/{id}
+└─> Returns: Travel with all relations
+
+createTravel(data): {
+  "number": number,
+  "departure_at": "2024-12-25T10:00:00",
+  "destination_id": number,
+  "vehicle_id": number,
+  "driver_id": number
+}
+├─> POST /travels
+└─> Returns: Created Travel
+
+updateTravel(data):
+├─> PUT /travels/{id}
+└─> Returns: Updated Travel
+
+deleteTravel(id):
+├─> DELETE /travels/{id}
+└─> Returns: Success response
+
+releaseTravel(id):
+├─> POST /travels/{id}/release
+└─> Marque voyage comme envoyé
+
+unreleaseTravel(id):
+├─> POST /travels/{id}/unrelease
+└─> Annule la libération
+
+
+D. RESERVATION SERVICE
+
+getAllReservations(filters):
+├─> GET /reservations?params
+├─> Récupère TOUTES les réservations de tous les voyages
+└─> Returns: { data: Reservation[], meta }
+
+getTravelReservations(travelId):
+├─> GET /travels/{travelId}/reservations
+├─> Récupère réservations pour UN voyage spécifique
+└─> Returns: { data: Reservation[], meta }
+
+createReservation(travelId, data): {
+  "customer_id": number,
+  "hostess_id": number,
+  "remaining": number,   // Montant à rembourser
+  "refund_status": string
+}
+├─> POST /travels/{travelId}/reservations
+└─> Returns: Created Reservation
+
+updateReservation(travelId, reservationNumber, data):
+├─> PUT /travels/{travelId}/reservations/{number}
+└─> Returns: Updated Reservation
+
+deleteReservation(travelId, reservationNumber):
+├─> DELETE /travels/{travelId}/reservations/{number}
+└─> Soft delete (marque comme annulée)
+
+
+E. PRINT SERVICE
+
+Responsable: Génération et affichage de documents PDF
+Format: Utilise le backend pour générer les PDFs
+
+openTicket(travelId, ticketType, options): {
+  "format": "A4" | "A5",
+  "orientation": "portrait" | "landscape",
+  "numbers": "1,2,3"  // Numéros de tickets spécifiques
+}
+├─> GET /travels/{travelId}/tickets/{ticketType}?query_params
+├─> Response: PDF en blob
+├─> Crée URL blob
+├─> window.open(blobUrl) → Nouvelle fenêtre/onglet
+└─> printWindow.print() → Boîte de dialogue d'impression
+
+Flux Détaillé:
+1. Récupère PDF depuis backend (blob)
+2. Crée Object URL (blob:...)
+3. Ouvre dans fenêtre
+4. Affiche boîte de dialogue print
+5. User choisit imprimante et paramètres
+6. Print ou preview
+
+Types de documents:
+- bus: Tickets passagers normaux
+- fidelity: Tickets de fidélité
+- bonus: Tickets bonus
+- handling: Tickets manutention
+
+
+================================================================================
+6. STORES PINIA - DÉTAILS COMPLETS
+================================================================================
+
+A. AUTH STORE (stores/auth.ts)
+
+State:
+├─> user: User | null
+├─> token: string | null
+├─> loading: boolean
+└─> error: string | null
+
+Computed:
+├─> isAuthenticated: boolean = !!token && !!user
+├─> hasRole(role): boolean
+└─> hasAnyRole(roles[]): boolean
+
+Key Methods:
+
+initAuthSync():
+├─> Récupère token depuis cookies ou localStorage
+├─> Charge userData depuis cookies
+└─> Initialise authStore avec ces données
+
+login(email, password):
+├─> Appels authService.login()
+├─> Reçoit {user, token}
+├─> Sauvegarde dans store
+├─> Sauvegarde dans cookies et localStorage
+└─> Returns user object
+
+logout():
+├─> Appelle authService.logout()
+├─> RAZ du store (user = null, token = null)
+├─> Efface les cookies
+├─> Efface localStorage
+└─> Redirection /login
+
+verifyTokenAsync():
+├─> Appelle authService.verifyToken()
+├─> Si valide, récupère user frais
+├─> Sinon logout automatique
+└─> Returns boolean
+
+Usage:
+const authStore = useAuthStore()
+console.log(authStore.isAuthenticated)  // boolean
+if (authStore.hasAnyRole(['Admin', 'Chief'])) { ... }
+authStore.logout()
+
+
+B. LICENSE STORE (stores/license.ts)
+
+State:
+├─> isActive: boolean
+├─> isExpired: boolean
+└─> expiresAt: string | undefined
+
+Methods:
+
+checkLicense():
+├─> API call to backend
+├─> Récupère statut licence pour cet utilisateur
+├─> Met à jour store
+└─> Returns status
+
+Usage:
+const licenseStore = useLicenseStore()
+if (licenseStore.isExpired) {
+  router.push('/license-expired')
+}
+
+
+C. NOTIFICATION STORE (stores/notification.ts)
+
+State:
+└─> notifications: Notification[]
+
+Notification Object:
+├─> id: number
+├─> message: string
+├─> type: 'success' | 'error' | 'warning' | 'info'
+├─> duration: number (ms, 3000 default)
+└─> dismissible: boolean
+
+Methods:
+
+addNotification(message, type, duration):
+├─> Crée nouvel ID unique
+├─> Ajoute à array
+├─> Démarrage auto-dismiss après duration
+└─> Returns notification ID
+
+removeNotification(id):
+├─> Enlève notification du array
+└─> Arrête le timer
+
+Usage in Components:
+const notifStore = useNotificationStore()
+notifStore.addNotification('Réservation créée!', 'success', 3000)
+
+
+================================================================================
+7. COMPOSABLES - DÉTAILS COMPLETS
+================================================================================
+
+A. useReferenceData()
+
+Purpose: Charger et cacher les données de référence (destinations, vehicles, drivers)
+
+State (Refs):
+├─> destinations: Destination[]
+├─> vehicles: Vehicle[]
+├─> drivers: Driver[]
+├─> loading: { destinations, vehicles, drivers }
+└─> loaded: { destinations, vehicles, drivers }
+
+Computed:
+├─> isLoaded: boolean
+└─> isLoading: boolean
+
+Functions:
+
+loadDestinations():
+├─> Si déjà chargé, retourne cache
+├─> Sinon, appelle destinationService.getDestinations()
+├─> Marque comme loaded
+└─> Returns destinations[]
+
+loadVehicles():
+├─> Même logique que destinations
+└─> Returns vehicles[]
+
+loadDrivers():
+├─> Même logique
+└─> Returns drivers[]
+
+loadAllReferenceData():
+├─> Appelle les 3 en parallèle avec Promise.all()
+├─> Attendre que toutes se complètent
+└─> Returns { destinations, vehicles, drivers }
+
+getDestinationById(id):
+├─> Cherche destination avec cet ID
+└─> Returns Destination | undefined
+
+Usage:
+const { destinations, vehicles, loadAllReferenceData } = useReferenceData()
+await loadAllReferenceData()
+console.log(destinations.value)  // [Destination, Destination, ...]
+
+
+B. useValidation()
+
+Purpose: Validation commune pour formulaires
+
+Functions:
+
+validateEmail(email):
+├─> Regex pour format email
+└─> Returns boolean
+
+validateRequired(value):
+├─> Vérifie que value n'est pas vide/null
+└─> Returns boolean
+
+validatePattern(value, pattern):
+├─> Regex pattern matching
+└─> Returns boolean
+
+validateCustom(value, validator):
+├─> Fonction custom validator
+└─> Returns boolean
+
+Usage:
+const { validateEmail } = useValidation()
+if (!validateEmail(form.email)) {
+  errors.email = 'Format email invalide'
+}
+
+
+C. useNotifications()
+
+Purpose: Courrier pour créer et afficher notifications
+
+Functions:
+
+showSuccess(message):
+└─> Ajoute notification de succès
+    notifStore.addNotification(message, 'success')
+
+showError(message):
+└─> Ajoute notification d'erreur
+
+showWarning(message):
+└─> Ajoute notification d'avertissement
+
+showInfo(message):
+└─> Ajoute notification info
+
+Usage:
+const { showSuccess, showError } = useNotifications()
+if (error) {
+  showError('Erreur lors de la sauvegarde')
+} else {
+  showSuccess('Données sauvegardées!')
+}
+
+
+D. usePWA()
+
+Purpose: Gestion installation PWA (Progressive Web App)
+
+State:
+├─> installPrompt: BeforeInstallPromptEvent | null
+├─> isInstalled: boolean
+└─> isInstalling: boolean
+
+Functions:
+
+install():
+├─> Affiche le prompt d'installation PWA
+├─> User peut accepter/refuser
+└─> Si accepté, app s'installe
+
+isInstalledCheck():
+└─> Vérifie si l'app est déjà installée
+
+Usage:
+const { install, isInstalled } = usePWA()
+if (!isInstalled) {
+  // Afficher bouton "Installer l'application"
+  <button @click="install">Installer</button>
+}
+
+
+================================================================================
+8. COMPOSANTS UI ET FORMS
+================================================================================
+
+A. COMPOSANTS UI (components/ui/)
+
+BaseButton.vue:
+Props:
+├─> label: string
+├─> variant: 'primary' | 'secondary' | 'danger' | 'accent'
+├─> size: 'sm' | 'md' | 'lg'
+├─> disabled: boolean
+├─> loading: boolean
+└─> icon: Component (e.g., PencilIcon)
+Events:
+└─> click
+
+BaseModal.vue:
+Props:
+├─> show: boolean
+├─> title: string
+├─> size: 'sm' | 'md' | 'lg' | 'xl'
+├─> hideFooter: boolean
+├─> confirmText: string
+└─> cancelText: string
+Events:
+├─> close (clique X ou Cancel)
+├─> confirm (clique bouton Confirmer)
+Slots:
+└─> default (contenu modal)
+
+BaseTable.vue:
+Props:
+├─> title: string
+├─> subtitle: string
+├─> columns: TableColumn[]
+│   Chaque colonne: { key, label, sortable, width }
+├─> data: any[]
+├─> actions: TableAction[]
+│   Chaque action: { name, label, icon, variant }
+├─> selectable: boolean
+└─> sortable: boolean
+Events:
+├─> add
+├─> action({ action, item })
+Slots:
+└─> #columnName="{ value, item }" (custom render)
+
+PageSizeSelector.vue:
+Props:
+└─> modelValue: number
+Events:
+└─> update:modelValue(newSize)
+Affiche: Dropdown pour choisir 10, 25, 50, 100, 250
+
+
+B. COMPOSANTS FORMS (components/forms/)
+
+ReservationFormImproved.vue:
+Props:
+└─> reservation?: Reservation (pour édition)
+Events:
+├─> submit(formData)
+└─> cancel
+Logique:
+├─> useReferenceData() pour charger options
+├─> useValidation() pour validation inputs
+├─> Affiche erreurs en temps réel
+├─> Double input verify before submit
+
+TravelForm.vue:
+Props:
+└─> travel?: Travel
+Events:
+├─> submit(formData)
+└─> cancel
+Champs:
+├─> number (référence voyage)
+├─> departure_at (date et heure)
+├─> destination (select)
+├─> vehicle (select)
+└─> driver (select)
+
+
+C. COMPOSANTS MODALES COMPLEXES (components/modals/)
+
+TravelDetailModal.vue:
+Props:
+├─> isOpen: boolean
+└─> travel: Travel | null
+Events:
+├─> close
+└─> save(updatedTravel)
+Onglets:
+├─> Info: Formulaire édition voyage
+├─> Réservations: BaseTable réservations avec actions
+├─> Tickets: Tous types de tickets avec actions
+├─> Fidélité: Tickets fidélité spécifiques
+├─> Bonus: Tickets bonus spécifiques
+└─> Manutention: Opérations manutention
+
+TravelDetailModal Fonctionnalités:
+├─> Actions par réservation:
+│   ├─> Print (nouveau!) - imprime le ticket
+│   ├─> Edit - édite la réservation
+│   ├─> Status - change le statut
+│   └─> Delete - supprime
+├─> Actions sur les opérations:
+│   ├─> Imprimer manifeste
+│   ├─> Libérer voyage (envoi)
+│   └─> Imprimer tous tickets
+└─> CRUD complet intégré
+
+
+================================================================================
+9. TYPES ET INTERFACES TYPESCRIPT
+================================================================================
+
+Définies dans src/types/index.ts
+
+User {
+  id: number
+  name: string
+  email: string
+  phone?: string
+  city?: string
+  country?: string
+  role?: 'Super Admin' | 'Admin' | 'Chief' | 'Hostess' | 'Handling' | 'Accountant'
+  role_id?: number
+  status?: 'active' | 'inactive' | 'blocked'
+  last_login?: string | null
+  created_at: string
+  updated_at: string
+}
+
+Customer {
+  id: number
+  name: string
+  first_name?: string
+  email?: string | null
+  nic_number?: string
+  nic_type?: 'None' | 'NIC' | 'Recipe' | 'Passeport'
+  phone?: string
+  status?: 'active' | 'inactive'
+  total_reservations?: number
+  created_at: string
+  updated_at: string
+}
+
+Travel {
+  id: number
+  number: number | string
+  departure_at: string  // ISO datetime
+  destination: Destination
+  destination_id: number
+  vehicle: Vehicle
+  vehicle_id: number
+  driver: Driver
+  driver_id: number
+  reservation_count?: number
+  status?: string
+  released_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+Reservation {
+  id: number
+  number: number | string
+  customer_id: number
+  customer?: Customer
+  travel_id: number
+  travel?: Travel
+  seat_number?: string | number
+  type?: 'Normal' | 'Fidelity' | 'Bonus'
+  status?: 'active' | 'confirmed' | 'cancelled' | 'delayed' | 'expired'
+  remaining: number  // Amount to refund
+  refund_status?: string
+  hostess_id?: number
+  created_at: string
+  updated_at: string
+}
+
+Vehicle {
+  id: number
+  name: string
+  reg_number: string  // Immatriculation
+  seat_count: number
+  class_code: 'VIP' | 'CLS'
+  has_left_tunnel?: boolean
+  created_at: string
+  updated_at: string
+}
+
+Destination {
+  id: number
+  code: string
+  city: string
+  phone?: string
+  phone_2?: string
+  classic_price: number
+  vip_price: number
+  toll?: number  // Péage
+  home?: boolean
+  created_at: string
+  updated_at: string
+}
+
+Driver {
+  id: number
+  name: string
+  first_name: string
+  license_number?: string
+  created_at: string
+  updated_at: string
+}
+
+Handling {
+  id: number
+  number: string | number
+  travel_id: number
+  packages: PackageItem[]
+  status?: string
+  created_at: string
+  updated_at: string
+}
+
+FidelityTicket {
+  id: number
+  customer_id: number
+  travel_id: number
+  remaining_amount?: number
+  status?: string
+  created_at: string
+  updated_at: string
+}
+
+BonusTicket {
+  id: number
+  customer_id: number
+  travel_id: number
+  amount: number
+  status?: string
+  created_at: string
+  updated_at: string
+}
+
+
+================================================================================
+10. SYSTÈME D'AUTHENTIFICATION ET PERMISSIONS
+================================================================================
+
+RÔLES DISPONIBLES:
+1. Super Admin
+   - Accès total à tous les features
+   - Gestion utilisateurs
+   - Gestion paramètres globaux
+
+2. Admin
+   - Presques tous les features
+   - Pas certain d'accès utilisateurs
+
+3. Chief
+   - Gestion voyages complète
+   - Gestion réservations
+   - Gestion véhicules/chauffeurs/destinations
+   - Pas gestion utilisateurs
+
+4. Hostess
+   - Gestion réservations seulement
+   - Voir les voyages
+   - Crée réservations
+
+5. Handling
+   - Gestion manutentions seulement
+   - Voir les voyages
+
+6. Accountant
+   - Gestion comptabilité
+   - Rapports financiers
+
+
+CONTRÔLE D'ACCÈS (Authorization):
+
+Par Route (router/index.ts):
+```
+{
+  path: '/destinations',
+  meta: {
+    requiresAuth: true,
+    roles: ['Super Admin', 'Admin', 'Chief']  // Rôles autorisés
+  }
+}
+```
+
+Par Guard (router/index.ts - beforeEach):
+```
+if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+  return next('/login')
+}
+
+if (to.meta.roles && !hasAnyRole(authStore.user.role, to.meta.roles)) {
+  return next('/')  // Redirection dashboard
+}
+```
+
+En Composant (conditions d'affichage):
+```
+<button v-if="authStore.hasAnyRole(['Admin', 'Super Admin'])">
+  Admin Actions
+</button>
+```
+
+FLUX AUTHENTIFICATION:
+
+1. Login
+2. Backend valide credentials
+3. Retourne JWT token + user data
+4. Frontend sauvegarde dans:
+   - authStore (state)
+   - Cookies (persistance)
+   - localStorage (fallback)
+5. Token ajouté automatiquement au Authorization header
+6. Chaque requête inclut: "Authorization: Bearer {token}"
+
+
+================================================================================
+11. ROUTING ET NAVIGATION
+================================================================================
+
+Router Instance: router/index.ts
+
+History Mode: Hash (#/) 
+Raison: Fonctionne mieux avec Electron
+
+Routes Structure:
+- Chaque route mappe un path à un components
+- Meta fields contrôlent l'accès
+- Lazy loading des composants
+
+Guards (beforeEach):
+
+1. Authentification Check
+   - Si route requires auth:
+     - Est-ce que user est authentifié?
+     - Si non → redirect /login
+
+2. License Check
+   - Si user authentifié:
+     - License valide?
+     - Si expirée → redirect /license-expired
+
+3. Role Check
+   - Route requires certains rôles?
+   - User a ces rôles?
+   - Si non → redirect /
+
+Navigation Programmée:
+router.push('/path')        // Navigue vers path
+router.push({ name: 'name' })  // Navigue par nom route
+router.back()               // Retour préc
+
+Navigation en Template:
+<router-link to="/travel">Voyages</router-link>
+
+
+================================================================================
+12. SYSTÈME DE NOTIFICATIONS
+================================================================================
+
+NotificationStore (stores/notification.ts):
+- Stocke array de notifications
+- Chaque notification a: id, message, type, duration
+- Auto-remove après duration
+
+NotificationContainer (components/ui/NotificationContainer.vue):
+- Affiche le conteneur principal (top-right coin)
+- Affiche chaque notification avec NotificationToast
+
+NotificationToast (components/ui/NotificationToast.vue):
+- Affiche individual toast
+- Bouton dismiss
+- Color coding par type
+
+Usage en Composants:
+```
+const notificationStore = useNotificationStore()
+notificationStore.addNotification('Succès!', 'success', 3000)
+```
+
+Types:
+- success: Vert, checkmark
+- error: Rouge, cross
+- warning: Jaune, exclamation
+- info: Bleu, info-circle
+
+
+================================================================================
+13. SERVICE D'IMPRESSION
+================================================================================
+
+printService.ts Fonctionnalités centrales:
+
+Génération PDF au Backend:
+- Toutes les routes endpoint GET
+- backend retourne PDF en blob
+- Frontend affiche dans nouvelle fenêtre
+
+Endpoints Disponibles:
+
+Bus Tickets (réservations normales):
+GET /travels/{id}/tickets/bus?format=A4&orientation=portrait&numbers=1,2,3
+- Génère billets pour passagers
+- Peut filtrer par numéros spécifiques
+
+Fidelity Tickets:
+GET /travels/{id}/tickets/fidelity?format=A4&numbers=...
+- Tickets de fidélité
+
+Bonus Tickets:
+GET /travels/{id}/tickets/bonus?...
+-Tickets bonus
+
+Handling Tickets:
+GET /travels/{id}/tickets/handling?type=ACC&numbers=...
+- Tickets manutention
+- type: 'ACC' (accompagné) | 'NAC' (non accompagné)
+
+Road Slip (bordereau de route):
+GET /travels/{id}/slip/road?format=A4
+- Document route pour chauffeur
+
+Handling Slip:
+GET /travels/{id}/slip/handling?...
+- Document manutention
+
+Flux Impression:
+
+1. openTicket(travelId, ticketType, options) appelé
+2. Envoyer GET request vers endpoint
+3. Backend génère PDF
+4. Reçois response blob
+5. Create object URL: blob://...
+6. window.open(blobUrl, '_blank')
+7. New window/tab ouvre avec PDF
+8. User peut:
+   - Voir le preview
+   - Imprimer (Ctrl+P ou bouton browser)
+   - Télécharger (Download button)
+   - Fermer
+
+
+================================================================================
+14. PWA ET MODE HORS LIGNE
+================================================================================
+
+PWA Setup:
+
+Service Worker:
+- Enregistré dans main.ts
+- Permet mode offline
+- Cache stratégies pour ressources statics
+
+Manifest.json:
+- public/manifest.json
+- Définit installation app
+- Icons, nom, couleur, etc.
+
+Installation Prompt:
+- Captured dans main.ts
+- beforeinstallprompt event listener
+- Stored en (window as any).__pwaInstallPrompt
+
+usePWA() Composable:
+- install(): Affiche prompt installation
+- isInstalled(): Vérifie installation
+- checkState(): Vérifie général état
+
+Mode Hors Ligne:
+- Service Worker cache les requêtes
+- Si pas de connexion:
+  - Ressources statiques servis depuis cache
+  - API calls échouent avec erreur
+  - App affiche "Offline" indicator
+
+main.ts PWA Events:
+```
+onNeedRefresh() {
+  // Nouvelle version disponible
+  // Demande user de refresh
+}
+
+onOfflineReady() {
+  // App prête pour offline mode
+}
+```
+
+
+================================================================================
+15. CONFIGURATION DE L'APPLICATION
+================================================================================
+
+config/index.ts:
+
+API_URL:
+- Value: http://10.185.247.225/api
+- Source: VITE_API_URL env variable
+- Override en .env.local
+
+APP_NAME:
+- Value: 'TMS'
+- Source: VITE_APP_NAME env variable
+
+APP_VERSION:
+- Value: '2.0.0'
+- Source: VITE_APP_VERSION env variable
+
+DEBUG:
+- Value: boolean
+- Active logging détaillé en dev mode
+
+API_TIMEOUT:
+- Value: 10000 (ms)
+- Timeout requête axios
+
+DEFAULT_PAGE_SIZE:
+- Value: 50
+- Articles par page par défaut
+
+MESSAGES:
+- Messages par défaut en français
+
+Environment Variables (.env.local):
+
+VITE_API_URL=http://votre-api-url/api
+VITE_APP_NAME=TMS
+VITE_APP_VERSION=2.0.0
+VITE_DEBUG=true  # true en dev, false en prod
+
+
+================================================================================
+16. GUIDE DE DÉVELOPPEMENT
+================================================================================
+
+A. STRUCTURE DEV LOCALE:
+
+Dev Server:
+npm run dev
+- Démarre Vite dev server
+- Hot reload enabled
+- Open http://localhost:5173
+
+Build:
+npm run build
+- Produit build optimisé en dist/
+
+Preview:
+npm run preview
+- Preview du build local
+
+B. AJOUTER UNE NOUVELLE FEATURE:
+
+Exemple: Créer vue "PromotionsView"
+
+1. Créer Service (if needed)
+   src/services/promotionService.ts
+   └─> CRUD methods
+
+2. Créer Types (if needed)
+   Ajouter à src/types/index.ts
+   └─> interface Promotion
+
+3. Créer Vue Composant
+   src/views/PromotionsView.vue
+   └─> BaseTable
+   └─> Forms
+
+4. Créer Forms (if needed)
+   src/components/forms/PromotionForm.vue
+   └─> Inputs
+   └─> Validation
+
+5. Ajouter Route
+   src/router/index.ts
+   └─> Ajouter route entry
+
+6. Ajouter à Navigation
+   App.vue Sidebar
+   └─> Link vers nouvelle page
+
+7. Handle Permissions
+   routing meta: { roles: [...] }
+   └─> Restreindre accès par rôle
+
+
+C. AJOUTER COMPOSANT UI RÉUTILISABLE:
+
+1. Créer fichier
+   src/components/ui/NewComponent.vue
+
+2. Définir props
+   defineProps<{ ... }>()
+
+3. Définir events
+   defineEmits<{ ... }>()
+
+4. Implémenter template + script
+
+5. Exporter et importer dans autres composants
+
+
+D. PATTERN: CRUD SIMPLE
+
+View Component (ReservationsView.vue):
+├─> const reservations = ref([])
+├─> onMounted() { loadReservations() }
+├─> loadReservations(): load data
+├─> openAddModal(): show create form
+├─> handleAction(action, item):
+│   ├─> edit: openEditModal(item)
+│   ├─> delete: openDeleteModal(item)
+│   └─> print: printReservationTicket(item)
+├─> saveReservation(formData):
+│   ├─> reservationService.create/update()
+│   ├─> Update local array
+│   └─> Close modal + notify
+└─> BaseTable affiche data
+
+Form Component (ReservationForm.vue):
+├─> Props: reservation (pour edit)
+├─> emit submit / cancel
+├─> useValidation() + useReferenceData()
+├─> handleSubmit():
+│   ├─> Validation
+│   └─> emit submit(formData)
+└─> Display form + errors
+
+
+E. DEBUG TIPS:
+
+Vue DevTools:
+- Install Vue DevTools browser extension
+- Inspect components
+- View props/computed
+- Edit state en temps réel
+
+Pinia DevTools:
+- Voir tous les stores
+- Track mutations
+- Time-travel debugging
+
+Console Logging:
+- console.log('debug:', value)
+- use patterns: '🔄', '✅', '❌', '⚠️' emojis
+
+API Debugging:
+- Network tab browser
+- Voir requests/responses
+- Check headers + body
+
+Auth Debugging:
+- Check cookies (DevTools → Storage)
+- Check localStorage
+- Verify token format
+
+
+================================================================================
+17. DÉPANNAGE COURANT
+================================================================================
+
+PROBLÈME: "401 Unauthorized" erreurs après login
+Cause: Token expiré ou invalide
+Solution:
+1. Vérifier token format en cookies
+2. Vérifier API_URL config
+3. Backend et frontend sur même réseau?
+4. Vérifier backend API répond
+
+PROBLÈME: Quitter la route protégée sans auth
+Cause: Router guard pas activé
+Solution:
+1. Vérifier requiresAuth: true in route meta
+2. Vérifier beforeEach guard implémenté
+3. Check console pour messages d'erreur
+
+PROBLÈME: PDFs ne s'affichent pas pour impression
+Cause: Backend retourne erreur ou wrong content-type
+Solution:
+1. Vérifier endpoint existe /travels/{id}/tickets/bus
+2. Vérifier content-type: application/pdf
+3. Tester directement dans browser URL bar
+4. Check browser console pour erreurs
+
+PROBLÈME: Données pas mises à jour après opération CRUD
+Cause: State local pas mise à jour
+Solution:
+1. Vérifier response correcte from API
+2. Vérifier transformReservation() ou transform logic
+3. Appeler loadReservations() pour refresh
+4. Check store subscription
+
+PROBLÈME: Notifications ne s'affichent pas
+Cause: NotificationContainer pas rendu
+Solution:
+1. Vérifier App.vue inclut <NotificationContainer />
+2. Vérifier notificationStore.addNotification() appelé
+3. Duration assez long? (default 3000ms)
+4. Check z-index CSS conflict
+
+PROBLÈME: Composables state partagé entre pages
+Cause: References partagées non nettoyées
+Solution:
+1. Reset state when leaving page (onUnmounted)
+2. Utiliser reactive() pour state local if needed
+3. Copy data instead of reference
+
+PROBLÈME: Routing loops or infinite redirects
+Cause: Guard logic bug
+Solution:
+1. Add console.log in guard
+2. Check all conditions
+3. Ensure next() called correctly
+4. Watch for circular guard logic
+
+PROBLÈME: Cookies pas persistés entre sessions
+Cause: httpOnly ou SameSite restriction
+Solution:
+1. Vérifier backend set cookies correctly
+2. Check withCredentials: true in axios config
+3. Check SameSite policy
+4. Test localhost vs domain
+
+PROBLÈME: PWA Service Worker issues
+Cause: Cache strategy conflicts ou old versions
+Solution:
+1. Unregister old SW: DevTools → Application → SW
+2. Clear cache storage
+3. Hard refresh: Ctrl+Shift+R
+4. Reload with Network tab open
+
+PROBLÈME: Build fails ou bundler errors
+Cause: Import paths or missing dependencies
+Solution:
+1. npm install pour assurer dépendances
+2. vérifier import paths (@ alias working?)
+3. Check TypeScript errors (npx tsc --noEmit)
+4. Clear node_modules et reinstall
+
+
+================================================================================
+CONCLUSION
+================================================================================
+
+L'application TMS est une application complète, professionnelle et bien
+structurée pour la gestion de transports.
+
+Points Clés à Retenir :
+
+1. ARCHITECTURE LAYERED: Views → Components → Services → API
+2. STATE MANAGEMENT: Pinia pour global state
+3. ROUTING: Router pour navigation, guards pour auth/permissions
+4. AUTHENTICATION: Token-based (JWT), stored in cookies/localStorage
+5. PRINTING: Service PDF generation via backend
+6. PWA: Works offline, installable
+7. TYPE-SAFE: TypeScript partout
+8. REUSABLE: Composables pour partager logique
+
+Pour Démarrer:
+1. npm install
+2. npm run dev
+3. Créer compte / login
+4. Naviguer et explorer les features
+5. Modifier et personnaliser selon besoins
+
+L'application est prête pour:
+- Développement futur
+- Déploiement production
+- Scaling et maintenance
+
+================================================================================
+Fin de la documentation
+================================================================================

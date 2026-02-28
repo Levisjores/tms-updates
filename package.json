@@ -1,0 +1,66 @@
+{
+  "name": "galaxie-voyage",
+  "private": true,
+  "version": "2.0.0",
+  "main": "electron.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:check": "vue-tsc -b && vite build",
+    "build:pwa": "vite build && npm run generate-pwa-icons",
+    "generate-pwa-icons": "node scripts/generate-icons.js",
+    "preview": "vite preview",
+    "electron": "node_modules\\.bin\\electron.cmd .",
+    "electron-build": "vite build && electron-builder --win --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^5.4.7",
+    "@headlessui/vue": "^1.7.23",
+    "@heroicons/vue": "^2.2.0",
+    "@tailwindcss/postcss": "^4.1.13",
+    "autoprefixer": "^10.4.21",
+    "axios": "^1.12.2",
+    "dayjs": "^1.11.18",
+    "js-cookie": "^3.0.5",
+    "pinia": "^3.0.3",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.13",
+    "vee-validate": "^4.15.1",
+    "vue": "^3.4.38",
+    "vue-router": "^4.5.1",
+    "yup": "^1.7.1"
+  },
+  "devDependencies": {
+  "@vitejs/plugin-vue": "^5.2.0",
+  "electron": "^28.2.0",
+  "electron-builder": "^24.13.3",
+  "typescript": "^5.5.3",
+  "vite": "^5.4.10",
+  "vite-plugin-pwa": "^0.20.5",
+  "vue-tsc": "^2.1.4"
+},
+  "build": {
+    "appId": "com.tms.app",
+    "productName": "TMS GA",
+    "files": [
+      "dist/**",
+      "electron.js",
+      "preload.js",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "preload.js"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Levisjores",
+        "repo": "tms-updates"
+      }
+    ]
+  }
+}
